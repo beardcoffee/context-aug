@@ -1,0 +1,5 @@
+node_modules/
+# Data the UI and the plugin write in a project; never part of this repository.
+/context-aug/
+.context-aug-backups/
+*.tmp

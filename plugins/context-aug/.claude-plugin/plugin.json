@@ -1,0 +1,10 @@
+{
+  "name": "context-aug",
+  "version": "2.1.0",
+  "description": "Applies your context edits (context-aug/overrides.json) to Claude Code's system prompt, tool descriptions, skill listing and CLAUDE.md block, and records the engine's original text so it can always be restored. Does nothing in a project until it has a context-aug/ folder.",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "context-aug"
+  }
+}

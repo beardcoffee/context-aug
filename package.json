@@ -1,0 +1,20 @@
+{
+  "name": "context-aug",
+  "version": "2.1.0",
+  "description": "context-aug: view and edit Claude Code's context window. A Claude Code plugin (marketplace: context-aug) plus a small local UI.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "context-aug": "ui/server.js"
+  },
+  "scripts": {
+    "start": "node ui/server.js",
+    "install-mod": "node scripts/install-mod.mjs",
+    "test": "node --test \"test/*.test.js\" \"test/*.test.ts\"",
+    "release": "node scripts/release.mjs"
+  }
+}

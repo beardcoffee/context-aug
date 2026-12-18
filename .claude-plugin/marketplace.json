@@ -1,0 +1,12 @@
+{
+  "name": "context-aug",
+  "owner": { "name": "context-aug" },
+  "metadata": { "description": "context-aug: view and edit Claude Code's context window" },
+  "plugins": [
+    {
+      "name": "context-aug",
+      "source": "./plugins/context-aug",
+      "description": "Applies your context edits (context-aug/overrides.json) to Claude Code's system prompt, tool descriptions, skill listing and CLAUDE.md block. Off in a project until that project has a context-aug/ folder."
+    }
+  ]
+}
