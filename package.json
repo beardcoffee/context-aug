@@ -1,6 +1,6 @@
 {
   "name": "context-aug",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "context-aug: view and edit Claude Code's context window. A Claude Code plugin (marketplace: context-aug) plus a small local UI.",
   "private": true,
   "type": "module",

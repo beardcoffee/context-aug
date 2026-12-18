@@ -2,7 +2,7 @@
 // module calls these, and the package's node tests import this file directly.
 
 /** This plugin's version; scripts/release.mjs keeps it equal to plugin.json's. */
-export const VERSION = '2.1.0'
+export const VERSION = '2.2.0'
 /** What this version does that older ones didn't, so the UI can tell a stale plugin. */
 export const FEATURES = ['tool-calls'] as const
 
