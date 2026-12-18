@@ -246,6 +246,17 @@ export function applyEdit(overrides, op, original) {
     case 'resetAll':
       next.items = {}
       break
+    case 'batch': {
+      // Several text edits saved as one revision (the System prompt document view).
+      if (!Array.isArray(op.ops) || op.ops.length === 0 || op.ops.length > 500) throw new EditError('batch needs 1 to 500 operations')
+      let out = next
+      for (const one of op.ops) {
+        if (one?.op !== 'set') throw new EditError('a batch can only set text')
+        out = applyEdit(out, one, original)
+      }
+
+      return out
+    }
     default:
       throw new EditError(`unknown operation "${op?.op}"`)
   }

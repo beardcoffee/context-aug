@@ -21,7 +21,11 @@ const ui = {
   editedOnly: false,
   closed: new Set(JSON.parse(localStorage.getItem('ca.closed') || '[]')),
   full: 'original',
+  showFull: false,
 }
+
+/** The System prompt as one editable document: a pseudo item next to the sections. */
+const DOC_ID = 'prompt-doc'
 
 // ── Server
 
@@ -158,6 +162,7 @@ function render() {
   if (!ui.data) return
   ui.items = buildItems()
   ui.byId = new Map(ui.items.map(item => [item.id, item]))
+  if (ui.items.some(item => item.kind === 'prompt')) ui.byId.set(DOC_ID, docItem())
   if (ui.selected !== 'overview' && !ui.byId.has(ui.selected)) ui.selected = 'overview'
   renderTop()
   renderNav()
@@ -202,6 +207,9 @@ function renderNav() {
     const closed = ui.closed.has(key) && !f
     html += `<div class="group-head${closed ? ' closed' : ''}" data-group="${key}"><span class="caret">▾</span>${label}${key === 'prompt' && ui.data.original ? ' <button class="btn ghost small" data-act="add" title="Add a section of your own">+ add</button>' : ''}<span class="count">${items.length} · ${tok(total)}</span></div>`
     if (closed) continue
+    if (key === 'prompt' && ui.byId.has(DOC_ID) && !f && !ui.editedOnly) {
+      html += `<div class="row doc-row${ui.selected === DOC_ID ? ' sel' : ''}" data-sel="${DOC_ID}" title="Every section as one document"><span class="name">All sections</span><span class="tok">doc</span></div>`
+    }
     if (key === 'mcp') {
       const subs = [...new Set(items.map(item => item.sub))]
       for (const sub of subs) {
@@ -244,8 +252,8 @@ function renderMain() {
   }
   const item = ui.byId.get(ui.selected)
   // Keep what's being typed: rebuild the body only when there's nothing unsaved.
-  const isDirty = ui.draft?.id === item.id && ui.draft.text !== baseText(item)
-  if (!isDirty || ui.draft?.id !== item.id) ui.draft = { id: item.id, text: baseText(item) }
+  const isDirty = draftDirty(item)
+  if (!isDirty) ui.draft = { id: item.id, text: baseText(item), base: baseText(item) }
   const textarea = main.querySelector('textarea.editor')
   const keep = isDirty && ui.view === 'edit' && textarea
   if (keep) {
@@ -256,6 +264,7 @@ function renderMain() {
     textarea.selectionStart = selStart
     textarea.selectionEnd = selEnd
     textarea.scrollTop = scroll
+    syncHl(textarea)
 
     return
   }
@@ -268,10 +277,29 @@ function draftText(item) {
 
 /** What the editor starts from: your saved text, else the engine's. */
 function baseText(item) {
+  if (item.kind === 'doc') return docText('edit')
+
   return item.override?.text ?? item.original ?? ''
 }
 
+/** Unsaved typing. The document compares with the text it opened with, since its header numbers move. */
+function draftDirty(item) {
+  if (!item || ui.draft?.id !== item.id) return false
+
+  return ui.draft.text !== (item.kind === 'doc' ? ui.draft.base : baseText(item))
+}
+
 function itemHead(item) {
+  if (item.kind === 'doc') {
+    const prompts = ui.items.filter(i => i.kind === 'prompt')
+    const orig = prompts.reduce((n, i) => n + (i.original ?? '').length, 0)
+    const now = prompts.reduce((n, i) => n + (i.effective ?? '').length, 0)
+    const pend = prompts.some(i => i.pending) ? '<span class="chip pending" title="What this session last sent differs from your saved edits">applies after /clear</span>' : ''
+    const edited = prompts.filter(i => i.override).length
+
+    return `<div class="head"><div class="kicker">System prompt · all sections as one document</div>
+    <div class="title"><h1>System prompt</h1>${edited ? `<span class="chip edited">${edited} edited</span>` : ''}${pend}<span class="stats">~${tok(orig)} → ~${tok(now)} tok</span></div></div>`
+  }
   const chips = item.marks.map(([cls, label]) => `<span class="chip ${cls}">${esc(label)}</span>`).join(' ')
   const pend = item.pending ? `<span class="chip pending" title="What this session last sent differs from your saved edits">${item.kind === 'prompt' ? 'applies after /clear' : 'pending'}</span>` : ''
   const orig = item.original === undefined ? '–' : tok(item.original.length)
@@ -283,9 +311,16 @@ function itemHead(item) {
 }
 
 function itemToolbar(item) {
-  const dirty = ui.draft?.id === item.id && ui.draft.text !== baseText(item)
+  const dirty = draftDirty(item)
   const views = [['edit', 'Edit'], ['original', 'Original'], ['sent', 'Sent'], ['diff', 'Diff']]
   const seg = `<div class="seg">${views.map(([v, l]) => `<button data-view="${v}" class="${ui.view === v ? 'on' : ''}">${l}</button>`).join('')}</div>`
+  if (item.kind === 'doc') {
+    const blocked = ui.data.session?.promptHooks === 'skipped'
+
+    return `<div class="toolbar">${seg}<span class="spacer"></span>
+    <button class="btn ghost" data-act="discard" ${dirty ? '' : 'disabled'}>Discard</button>
+    <button class="btn primary" data-act="save" ${dirty && !ui.data.overridesError && !blocked ? '' : 'disabled'} title="${blocked ? 'Blocked: this session skips the plugin\'s prompt hooks, so these edits would not be sent' : 'Ctrl+S'}">Save</button></div>`
+  }
   let place = ''
   if (item.kind === 'tool') {
     const o = item.override
@@ -307,6 +342,7 @@ function itemToolbar(item) {
 }
 
 function itemBody(item) {
+  if (item.kind === 'doc') return docBody(item)
   if (ui.view === 'original') {
     return item.original === undefined
       ? `<div class="empty">${item.added ? 'A section of your own: Claude Code has no original for it.' : 'Not captured yet: this tool hasn\'t been described to the model in a session.'}${item.summary ? `<br><br>Summary from the tool list:<br>${esc(item.summary)}` : ''}</div>`
@@ -334,10 +370,147 @@ function itemBody(item) {
 }
 
 function itemNote(item) {
+  if (item.kind === 'doc') return '<div class="note">Edit the text between the markers and leave each marker line as it is; the header isn\'t saved. Add, remove or restore a section from the list. Changes apply from the next /clear or new session.</div>'
   if (item.kind === 'prompt') return '<div class="note">Claude Code keeps a conversation\'s system prompt, so section changes reliably apply from the next /clear or new session.</div>'
   if (item.kind === 'skill') return '<div class="note">Removing a skill hides it from the listing; Claude can still load it if asked by name.</div>'
 
   return '<div class="note">Saved edits apply from Claude\'s next request once it is idle.</div>'
+}
+
+// ── System prompt document
+
+function docItem() {
+  return { id: DOC_ID, kind: 'doc', group: 'prompt', label: 'All sections', marks: [], override: null }
+}
+
+const MARK = /^<!-- section ([A-Za-z0-9_.-]+)(?: · .*)? -->[ \t]*$/
+const SEP = '\n\n---\n\n'
+
+/** Sections for one view: { name, scope, text, added }. Null when there's nothing to show. */
+function docSections(which) {
+  const d = ui.data
+  if (which === 'sent') return d.session?.isLive && d.sent?.prompt ? d.sent.prompt.map(s => ({ name: s.id, scope: s.scope, text: s.text })) : null
+  const prompts = ui.items.filter(i => i.kind === 'prompt')
+  if (which === 'original') return prompts.filter(i => i.original !== undefined).map(i => ({ name: i.label, scope: i.scope, text: i.original }))
+
+  return prompts.filter(i => !i.override?.removed).map(i => ({ name: i.label, scope: i.scope, text: baseText(i), added: i.added }))
+}
+
+function docText(which) {
+  const secs = docSections(which)
+  if (!secs) return null
+  const w = ui.data.session?.window
+  const head = ['# System prompt', '']
+  if (w) {
+    head.push(`- model: ${w.model}`, `- window: ${w.totalTokens} / ${w.maxTokens} tokens (${w.percentage}%)`)
+    const row = w.rows?.find(r => /system prompt/i.test(r.name))
+    if (row) head.push(`- System prompt: ${row.tokens} tokens (${row.kind})`)
+  }
+  head.push(`- ${secs.length} sections, ~${tok(secs.reduce((n, s) => n + s.text.length, 0))} tokens`)
+  if (which === 'edit') {
+    const removed = ui.items.filter(i => i.kind === 'prompt' && i.override?.removed).map(i => i.label)
+    if (removed.length) head.push(`- removed: ${removed.join(', ')}`)
+  }
+  const body = secs.map(s => `<!-- section ${s.name} · scope ${s.scope ?? 'session'} · ${s.text.length} chars${s.added ? ' · added' : ''} -->\n\n${s.text}`)
+
+  return `${head.join('\n')}\n\n${body.join(SEP)}\n`.replace(/\r\n?/g, '\n')
+}
+
+/**
+ * Splits a document back into [{ name, text }] in order. The header and the
+ * counts in each marker are ignored. With `names`, refuses a document whose
+ * markers were broken, removed, added or moved.
+ */
+function parseDoc(text, names) {
+  const lines = text.split('\n')
+  const marks = []
+  lines.forEach((line, i) => {
+    const m = MARK.exec(line)
+    if (m) marks.push({ name: m[1], at: i })
+    else if (line.includes('<!-- section')) throw new Error(`Line ${i + 1} has a broken section marker. Put it back as it was, or Discard.`)
+  })
+  if (marks.length === 0) throw new Error('No section markers left. Discard to start over.')
+  const out = marks.map((m, k) => {
+    const last = k === marks.length - 1
+    let body = lines.slice(m.at + 1, last ? undefined : marks[k + 1].at).join('\n')
+    if (body.startsWith('\n')) body = body.slice(1)
+    if (!last && body.endsWith('\n\n---\n')) body = body.slice(0, -6)
+    else if (/\n?\n-{3,}[ \t]*\n?$/.test(body)) body = body.replace(/\n?\n-{3,}[ \t]*\n?$/, '')
+    else if (body.endsWith('\n')) body = body.slice(0, -1)
+
+    return { name: m.name, text: body }
+  })
+  if (names) {
+    const got = out.map(s => s.name)
+    const dup = got.find((n, i) => got.indexOf(n) !== i)
+    if (dup) throw new Error(`The marker for "${dup}" appears twice. Each section keeps one marker.`)
+    const unknown = got.find(n => !names.includes(n))
+    if (unknown) throw new Error(`"${unknown}" isn't one of the sections: a marker was changed. Put it back as it was; new sections are added with + add in the list.`)
+    const missing = names.filter(n => !got.includes(n))
+    if (missing.length) throw new Error(`Section marker missing for ${missing.join(', ')}. Put it back, or Discard to start over.`)
+    if (got.join('\n') !== names.join('\n')) throw new Error('The sections are out of order. Their order can\'t be changed here.')
+  }
+
+  return out
+}
+
+/** The document with its markers, separators and header picked out (the editor draws its text over this). */
+function docHl(text) {
+  let head = true
+
+  return text.split('\n').map(line => {
+    if (MARK.test(line)) {
+      head = false
+
+      return `<span class="m">${esc(line)}</span>`
+    }
+    if (line.includes('<!-- section')) return `<span class="bad">${esc(line)}</span>`
+    if (head) return `<span class="h">${esc(line)}</span>`
+    if (/^-{3,}[ \t]*$/.test(line)) return `<span class="sep">${esc(line)}</span>`
+
+    return esc(line)
+  }).join('\n')
+}
+
+function docBody(item) {
+  if (ui.view === 'original') return `<pre class="text doc-ro">${docHl(docText('original'))}</pre>`
+  if (ui.view === 'sent') {
+    const text = docText('sent')
+
+    return text === null ? '<div class="empty">No live session: start Claude Code in this project to see what it sends.</div>' : `<pre class="text doc-ro">${docHl(text)}</pre>`
+  }
+  if (ui.view === 'diff') return `<div class="diff">${diffHtml(docText('original'), draftText(item))}</div>`
+  const text = draftText(item)
+
+  return `<div class="doc"><pre class="doc-hl" aria-hidden="true">${docHl(text)}\n </pre><textarea class="editor doc-ta" spellcheck="false">${esc(text)}</textarea></div>`
+}
+
+function syncHl(textarea) {
+  const hl = textarea?.parentElement?.querySelector('.doc-hl')
+  if (hl) hl.scrollTop = textarea.scrollTop
+}
+
+async function saveDoc() {
+  let before
+  let after
+  try {
+    before = parseDoc(ui.draft.base)
+    after = parseDoc(ui.draft.text, before.map(s => s.name))
+  } catch (err) {
+    return toast(err.message, true)
+  }
+  const ops = after.filter((s, i) => s.text !== before[i].text).map(s => ({ op: 'set', id: `prompt:${s.name}`, text: s.text }))
+  if (ops.length === 0) {
+    ui.draft = null
+    renderMain()
+
+    return toast('No section changed.')
+  }
+  if (await editOp({ op: 'batch', ops })) {
+    ui.draft = null
+    renderMain()
+    toast(`Saved ${ops.length} section${ops.length === 1 ? '' : 's'}. Applies from the next /clear or new session.`)
+  }
 }
 
 // ── Overview
@@ -383,15 +556,14 @@ function overviewHtml() {
 
   return `<div class="scroll">
     ${windowCard}
-    <div class="card"><div class="card-head">Captured context<span class="spacer"></span>Claude Code ${esc(o.engineVersion)}</div><div class="card-body">
-      <table class="grid"><tr><td></td><td class="num">items</td><td class="num">original tok</td><td class="num">with edits</td></tr>${capturedRows}</table>
-      <p class="kicker gap">Last captured ${esc(new Date(o.at).toLocaleString())}. Tool schemas, MCP instructions and messages aren't visible to a mod.</p></div></div>
+    <div class="card"><div class="card-head" title="Last captured ${esc(new Date(o.at).toLocaleString())}. Tool schemas, MCP instructions and messages aren't visible to a mod.">Captured context<span class="spacer"></span>Claude Code ${esc(o.engineVersion)}</div><div class="card-body">
+      <table class="grid"><tr><td></td><td class="num">items</td><td class="num">original tok</td><td class="num">with edits</td></tr>${capturedRows}</table></div></div>
     <div class="card wide"><div class="card-head">Your edits · ${edited.length}<span class="spacer"></span>
       <button class="btn small danger" data-act="reset-all" ${edited.length ? '' : 'disabled'}>Reset all to original</button></div>${edits}</div>
     <div class="card wide"><div class="card-head">Full context<span class="spacer"></span>
       <div class="seg">${fulls.map(([v, l]) => `<button data-full="${v}" class="${ui.full === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <button class="btn small" data-act="copy">Copy</button><button class="btn small" data-act="download">Download</button></div>
-      <pre class="text full">${esc(fullText(ui.full))}</pre></div>
+      <button class="btn small" data-act="toggle-full">${ui.showFull ? 'Hide' : 'Show'}</button><button class="btn small" data-act="copy">Copy</button><button class="btn small" data-act="download">Download</button></div>
+      ${ui.showFull ? `<pre class="text full">${esc(fullText(ui.full))}</pre>` : ''}</div>
   </div>`
 }
 
@@ -464,9 +636,7 @@ function paint(root) {
 // ── Actions
 
 function isDirty() {
-  const item = ui.byId?.get(ui.draft?.id)
-
-  return Boolean(item && ui.draft.text !== baseText(item))
+  return draftDirty(ui.byId?.get(ui.draft?.id))
 }
 
 function select(id) {
@@ -483,6 +653,7 @@ function select(id) {
 async function save() {
   const item = ui.byId.get(ui.selected)
   if (!item || !isDirty()) return
+  if (item.kind === 'doc') return saveDoc()
   const text = ui.draft.text
   if (await editOp({ op: 'set', id: item.id, text })) {
     toast(item.kind === 'prompt' ? 'Saved. Applies from the next /clear or new session.' : 'Saved. Applies from Claude\'s next request.')
@@ -555,6 +726,10 @@ document.addEventListener('click', async e => {
       ui.editedOnly = !ui.editedOnly
 
       return renderNav()
+    case 'toggle-full':
+      ui.showFull = !ui.showFull
+
+      return renderMain()
     case 'copy':
       await navigator.clipboard.writeText(fullText(ui.full))
 
@@ -575,7 +750,12 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   if (e.target.matches('textarea.editor')) {
     const wasDirty = isDirty()
-    ui.draft = { id: ui.selected, text: e.target.value }
+    ui.draft = { ...ui.draft, id: ui.selected, text: e.target.value }
+    const hl = e.target.parentElement.querySelector('.doc-hl')
+    if (hl) {
+      hl.innerHTML = `${docHl(e.target.value)}\n `
+      syncHl(e.target)
+    }
     if (wasDirty !== isDirty()) {
       const main = $('#main')
       main.querySelector('.toolbar').outerHTML = itemToolbar(ui.byId.get(ui.selected))
@@ -586,6 +766,10 @@ document.addEventListener('input', e => {
     renderNav()
   }
 })
+
+document.addEventListener('scroll', e => {
+  if (e.target.matches?.('.doc-ta')) syncHl(e.target)
+}, true)
 
 document.addEventListener('change', e => {
   if (e.target.matches('[data-act="session"]')) {

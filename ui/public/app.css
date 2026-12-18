@@ -154,3 +154,17 @@ table.grid tr.click:hover td { background: var(--panel-2); }
 .kicker.gap { margin-top: 12px; text-transform: none; letter-spacing: 0; }
 code { font-family: var(--mono); font-size: 12px; color: var(--text); background: var(--panel-2); padding: 1px 4px; border-radius: 2px; }
 .chrome { flex: none; }
+
+/* ── System prompt document: the textarea's text is drawn by the layer under it, so markers can stand out */
+.doc { position: relative; flex: 1; min-height: 0; background: var(--bg); }
+.doc .doc-hl, .doc textarea.doc-ta { position: absolute; inset: 0; margin: 0; padding: 14px 18px; font: 12.5px/1.55 var(--mono); tab-size: 2; white-space: pre-wrap; word-break: break-word; overflow-wrap: break-word; overflow-y: scroll; border: 0; }
+.doc .doc-hl { color: var(--text); pointer-events: none; }
+.doc textarea.doc-ta { background: transparent; color: transparent; caret-color: var(--text); }
+.doc textarea.doc-ta::selection { color: transparent; background: rgba(76, 144, 240, .35); }
+.doc-hl .m, .doc-ro .m { color: var(--blue); background: var(--blue-dim); }
+.doc-hl .h, .doc-ro .h { color: var(--dim); }
+.doc-hl .sep, .doc-ro .sep { color: var(--line-2); }
+.doc-hl .bad, .doc-ro .bad { color: var(--red); background: rgba(231, 106, 110, .14); }
+.doc-ro { color: var(--muted); }
+.row.doc-row .name { color: var(--muted); }
+.row.doc-row .tok { text-transform: uppercase; font-size: 10px; letter-spacing: .08em; }

@@ -55,3 +55,4 @@ Everything lives in `<project>/context-aug/`. The plugin is off in a project unt
 | `add` | `name`, `text?` | New prompt section `prompt:custom_<name>`. |
 | `bypass` | `value` | Turn bypass on or off. |
 | `resetAll` | | Drop every edit (bypass stays as it is). |
+| `batch` | `ops` | Apply several `set` operations as one revision (the System prompt document view uses it). Anything but `set` is refused. |

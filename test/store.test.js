@@ -61,6 +61,17 @@ test('remove, restore, reset, placement, add, bypass, resetAll', () => {
   assert.throws(() => applyEdit(o, { op: 'zap' }, ORIGINAL), /unknown operation/)
 })
 
+test('batch applies several text edits at once and refuses other operations', () => {
+  const o = applyEdit(EMPTY, { op: 'batch', ops: [
+    { op: 'set', id: 'prompt:intro', text: 'You are Claude. Be brief.' },
+    { op: 'set', id: 'tool:Bash', text: 'Runs commands.' },
+  ] }, ORIGINAL)
+  assert.deepEqual(o.items, { 'prompt:intro': { text: 'You are Claude. Be brief.' } }, 'original text back is no edit')
+  assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [{ op: 'resetAll' }] }, ORIGINAL), /only set text/)
+  assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [] }, ORIGINAL), /1 to 500/)
+  assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [{ op: 'set', id: 'nope', text: '' }] }, ORIGINAL), /unknown item/)
+})
+
 test('edit writes atomically, bumps the revision and refuses stale pages', async () => {
   const root = await project()
   const first = await edit(root, { op: 'set', id: 'prompt:intro', text: 'Hi.' }, 0)
