@@ -608,7 +608,7 @@ function ledgerCard(title, calls, isMcp, area) {
   }).join('')
   const cols = `<tr><th class="c-time">time</th>${isMcp ? '<th class="c-srv">server</th>' : ''}<th class="c-tool">tool</th><th>input</th><th class="c-st">status</th><th class="num">took</th></tr>`
 
-  return `<div class="card ledger ${area}">${head}<div class="ledger-scroll"><table class="grid ledger-table"><thead>${cols}</thead><tbody>${rows}</tbody></table></div></div>`
+  return `<div class="card ledger ${area}">${head}<div class="ledger-scroll"><table class="grid ledger-table${isMcp ? ' mcp' : ''}"><thead>${cols}</thead><tbody>${rows}</tbody></table></div></div>`
 }
 
 /** The whole context as one Markdown document. */

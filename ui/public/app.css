@@ -184,7 +184,8 @@ table.ledger-table { table-layout: fixed; }
 table.ledger-table th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 400; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 5px 6px; z-index: 1; }
 table.ledger-table th.c-time { width: 72px; }
 table.ledger-table th.c-srv { width: 90px; }
-table.ledger-table th.c-tool { width: 26%; }
+table.ledger-table th.c-tool { width: 150px; }
+table.ledger-table.mcp th.c-tool { width: 30%; }
 table.ledger-table th.c-st { width: 70px; }
 table.ledger-table th.num { text-align: right; width: 64px; }
 table.ledger-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -193,14 +194,14 @@ table.ledger-table td.srv { color: var(--muted); font-family: var(--mono); font-
 table.ledger-table .ok { color: var(--dim); font-size: 11px; }
 .ledger .card-head { text-transform: uppercase; }
 
-/* ── Overview layout: the edits pane takes the right column and runs down beside the ledgers */
-.scroll.overview { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "win cap edits" "tools mcp edits"; }
+/* ── Overview layout: the edits pane sits beside the top row at its height; the ledgers share the full width below */
+.scroll.overview { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-areas: "win win cap cap edits edits" "tools tools tools mcp mcp mcp"; }
 .overview .a-win { grid-area: win; }
 .overview .a-cap { grid-area: cap; }
 .overview .a-edits { grid-area: edits; }
 .overview .a-tools { grid-area: tools; }
 .overview .a-mcp { grid-area: mcp; }
-.edits-pane { position: relative; min-height: 260px; }
+.edits-pane { position: relative; min-height: 140px; }
 .edits-inner { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .edits-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
 .edit-row { display: flex; align-items: center; gap: 8px; padding: 3px 12px; font-size: 11.5px; border-top: 1px solid var(--line); min-width: 0; cursor: pointer; }
