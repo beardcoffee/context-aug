@@ -20,8 +20,6 @@ const ui = {
   filter: '',
   editedOnly: false,
   closed: new Set(JSON.parse(localStorage.getItem('ca.closed') || '[]')),
-  full: 'original',
-  showFull: false,
 }
 
 /** The System prompt as one editable document: a pseudo item next to the sections. */
@@ -154,6 +152,7 @@ const GROUPS = [
   ['skill', 'Skills'],
   ['memory', 'Memory'],
 ]
+const SHORT_KIND = { prompt: 'section', tool: 'tool', mcp: 'mcp', skill: 'skill', memory: 'memory' }
 const KIND_LABEL = { prompt: 'System prompt section', tool: 'Tool description', skill: 'Skill', claude_md: 'CLAUDE.md block' }
 
 // ── Render
@@ -195,6 +194,20 @@ function navRow(item) {
   return `<div class="row${sel}${removed}" data-sel="${esc(item.id)}" title="${esc(item.id)}">${m}<span class="name">${esc(item.label)}</span>${pend}<span class="tok">${item.original === undefined && !item.override?.text ? '–' : tok(size.length)}</span></div>`
 }
 
+/** An MCP server's heading, with a small switch that takes all its tools out of the window or puts them back. */
+function serverHead(sub) {
+  const tools = ui.items.filter(item => item.group === 'mcp' && item.sub === sub)
+  const off = tools.filter(item => item.override?.disabled).length
+  const state = off === 0 ? 'on' : off === tools.length ? 'off' : 'part'
+  const title = state === 'on'
+    ? `In the context window. Click to disable all ${tools.length} ${sub} tools.`
+    : state === 'off'
+      ? `Disabled: ${sub}'s tools are out of the context window and their calls are denied. Click to put them back.`
+      : `${off} of ${tools.length} disabled. Click to disable all of them.`
+
+  return `<div class="sub-head${state === 'off' ? ' off' : ''}"><span class="sub-name">${esc(sub)}</span><button class="mini-switch ${state}" data-act="mcp-server" data-server="${esc(sub)}" title="${esc(title)}" aria-label="${esc(title)}"></button></div>`
+}
+
 function renderNav() {
   const f = ui.filter.toLowerCase()
   const visible = ui.items.filter(item => (!f || item.id.toLowerCase().includes(f)) && (!ui.editedOnly || item.override))
@@ -213,7 +226,7 @@ function renderNav() {
     if (key === 'mcp') {
       const subs = [...new Set(items.map(item => item.sub))]
       for (const sub of subs) {
-        html += `<div class="sub-head">${esc(sub)}</div>`
+        html += serverHead(sub)
         html += items.filter(item => item.sub === sub).map(navRow).join('')
       }
     } else {
@@ -525,7 +538,7 @@ function overviewHtml() {
       Install the mod in this project (see the README), start <code>claude</code> here and send one prompt. Its system prompt, tools, skills and CLAUDE.md block appear here within a second.</div></div></div>`
   }
   const w = d.session?.window
-  let windowCard = '<div class="card"><div class="card-head">Context window</div><div class="card-body empty">No measurement from a live session yet.</div></div>'
+  let windowCard = '<div class="card a-win"><div class="card-head">Context window</div><div class="card-body empty">No measurement from a live session yet.</div></div>'
   if (w) {
     const rows = w.rows.filter(r => r.tokens > 0)
     const used = rows.filter(r => r.kind === 'used' || r.kind === 'buffer')
@@ -535,15 +548,15 @@ function overviewHtml() {
 
       return `<tr><td><span class="swatch" data-c="${color}"></span>${esc(r.name)}</td><td class="num">${num(r.tokens)}</td><td class="num">${((100 * r.tokens) / w.maxTokens).toFixed(1)}%</td></tr>`
     }).join('')
-    windowCard = `<div class="card"><div class="card-head">Context window<span class="spacer"></span>${esc(w.model)}</div><div class="card-body">
+    windowCard = `<div class="card a-win"><div class="card-head">Context window<span class="spacer"></span>${esc(w.model)}</div><div class="card-body">
       <div class="big">${num(w.totalTokens)} <small>/ ${num(w.maxTokens)} tokens · ${w.percentage}%</small></div>
       <div class="bar">${bar}</div><table class="grid">${table}</table></div></div>`
   }
 
   const edited = ui.items.filter(item => item.override)
   const edits = edited.length === 0
-    ? '<div class="card-body empty">No edits: Claude receives Claude Code\'s original context.</div>'
-    : `<table class="grid">${edited.map(item => `<tr class="click" data-sel="${esc(item.id)}"><td>${esc(KIND_LABEL[item.kind])}</td><td><code>${esc(item.kind === 'tool' ? item.name : item.label)}</code></td><td>${item.marks.map(([c, l]) => `<span class="chip ${c}">${l}</span>`).join(' ')}${item.pending ? ' <span class="chip pending">pending</span>' : ''}</td></tr>`).join('')}</table>`
+    ? '<div class="edits-empty">No edits: Claude receives Claude Code\'s original context.</div>'
+    : edited.map(item => `<div class="edit-row click" data-sel="${esc(item.id)}" title="${esc(KIND_LABEL[item.kind])}: ${esc(item.kind === 'tool' ? item.name : item.label)}"><span class="ek">${SHORT_KIND[item.group]}</span><code>${esc(item.label)}</code><span class="ec">${item.marks.map(([c, l]) => `<span class="chip ${c}">${l}</span>`).join('')}${item.pending ? '<span class="chip pending">pending</span>' : ''}</span></div>`).join('')
 
   const o = d.original
   const count = g => ui.items.filter(item => item.group === g).length
@@ -552,19 +565,43 @@ function overviewHtml() {
     .filter(([g]) => count(g) > 0)
     .map(([g, l]) => `<tr><td>${l}</td><td class="num">${count(g)}</td><td class="num">~${tok(sum(g, i => i.original))}</td><td class="num">~${tok(sum(g, i => i.effective))}</td></tr>`).join('')
 
-  const fulls = [['original', 'Original'], ['effective', 'With edits'], ['sent', 'Sent']]
+  const calls = Array.isArray(d.calls) ? d.calls : []
 
-  return `<div class="scroll">
+  return `<div class="scroll overview">
     ${windowCard}
-    <div class="card"><div class="card-head" title="Last captured ${esc(new Date(o.at).toLocaleString())}. Tool schemas, MCP instructions and messages aren't visible to a mod.">Captured context<span class="spacer"></span>Claude Code ${esc(o.engineVersion)}</div><div class="card-body">
+    <div class="card a-cap"><div class="card-head" title="Last captured ${esc(new Date(o.at).toLocaleString())}. Tool schemas, MCP instructions and messages aren't visible to a mod.">Captured context<span class="spacer"></span>Claude Code ${esc(o.engineVersion)}<button class="btn small" data-act="download" title="Claude Code's original context as one Markdown file">Download original</button></div><div class="card-body">
       <table class="grid"><tr><td></td><td class="num">items</td><td class="num">original tok</td><td class="num">with edits</td></tr>${capturedRows}</table></div></div>
-    <div class="card wide"><div class="card-head">Your edits · ${edited.length}<span class="spacer"></span>
-      <button class="btn small danger" data-act="reset-all" ${edited.length ? '' : 'disabled'}>Reset all to original</button></div>${edits}</div>
-    <div class="card wide"><div class="card-head">Full context<span class="spacer"></span>
-      <div class="seg">${fulls.map(([v, l]) => `<button data-full="${v}" class="${ui.full === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <button class="btn small" data-act="toggle-full">${ui.showFull ? 'Hide' : 'Show'}</button><button class="btn small" data-act="copy">Copy</button><button class="btn small" data-act="download">Download</button></div>
-      ${ui.showFull ? `<pre class="text full">${esc(fullText(ui.full))}</pre>` : ''}</div>
+    <div class="card a-edits edits-pane"><div class="edits-inner"><div class="card-head">Your edits · ${edited.length}<span class="spacer"></span>
+      <button class="btn small danger" data-act="reset-all" ${edited.length ? '' : 'disabled'}>Reset all to original</button></div><div class="edits-list">${edits}</div></div></div>
+    ${ledgerCard('Tool calls', calls.filter(c => !c.server), false, 'a-tools')}
+    ${ledgerCard('MCP tool calls', calls.filter(c => c.server), true, 'a-mcp')}
   </div>`
+}
+
+// ── Tool call ledgers
+
+const clock = at => new Date(at).toLocaleTimeString([], { hour12: false })
+const duration = ms => (ms === null || ms === undefined ? '…' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
+const STATUS = { running: ['pending', 'running'], error: ['removed', 'error'], denied: ['disabled', 'denied'] }
+
+/** One ledger: the session's calls, newest first, in a scrolling table. */
+function ledgerCard(title, calls, isMcp, area) {
+  const head = `<div class="card-head">${title} · ${calls.length}<span class="spacer"></span>newest first</div>`
+  if (calls.length === 0) {
+    const why = ui.data.session ? 'No calls recorded in this session yet.' : 'No session yet.'
+
+    return `<div class="card ledger ${area}">${head}<div class="card-body empty">${why}</div></div>`
+  }
+  const rows = calls.map(c => {
+    const name = isMcp ? c.tool.split('__').slice(2).join('__') || c.tool : c.tool
+    const st = STATUS[c.status]
+    const status = st ? `<span class="chip ${st[0]}">${st[1]}</span>` : '<span class="ok">ok</span>'
+
+    return `<tr title="${esc(c.tool)}: ${esc(c.input)}"><td class="num">${esc(clock(c.at))}</td>${isMcp ? `<td class="srv">${esc(c.server)}</td>` : ''}<td><code>${esc(name)}</code></td><td class="input">${esc(c.input)}</td><td>${status}</td><td class="num">${duration(c.ms)}</td></tr>`
+  }).join('')
+  const cols = `<tr><th class="c-time">time</th>${isMcp ? '<th class="c-srv">server</th>' : ''}<th class="c-tool">tool</th><th>input</th><th class="c-st">status</th><th class="num">took</th></tr>`
+
+  return `<div class="card ledger ${area}">${head}<div class="ledger-scroll"><table class="grid ledger-table"><thead>${cols}</thead><tbody>${rows}</tbody></table></div></div>`
 }
 
 /** The whole context as one Markdown document. */
@@ -635,6 +672,38 @@ function paint(root) {
 
 // ── Actions
 
+/** A confirmation drawn in the page (a browser can silence confirm()). Resolves true only on the confirm button. */
+function confirmBox(title, text, okLabel) {
+  return new Promise(resolve => {
+    const box = document.createElement('div')
+    box.className = 'modal'
+    box.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text">
+      <div class="dialog-head" id="dlg-title">${esc(title)}</div><div class="dialog-body" id="dlg-text">${esc(text)}</div>
+      <div class="dialog-foot"><button class="btn" data-dlg="cancel">Cancel</button><button class="btn danger-solid" data-dlg="ok">${esc(okLabel)}</button></div></div>`
+    const onKey = ev => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault()
+        ev.stopPropagation()
+        done(false)
+      }
+    }
+    const done = ok => {
+      document.removeEventListener('keydown', onKey, true)
+      box.remove()
+      resolve(ok)
+    }
+    box.addEventListener('click', ev => {
+      ev.stopPropagation()
+      const b = ev.target.closest('[data-dlg]')
+      if (b) done(b.dataset.dlg === 'ok')
+      else if (ev.target === box) done(false)
+    })
+    document.addEventListener('keydown', onKey, true)
+    document.body.appendChild(box)
+    box.querySelector('[data-dlg="cancel"]').focus()
+  })
+}
+
 function isDirty() {
   return draftDirty(ui.byId?.get(ui.draft?.id))
 }
@@ -650,6 +719,18 @@ function select(id) {
   renderMain()
 }
 
+async function toggleServer(sub) {
+  const tools = ui.items.filter(item => item.group === 'mcp' && item.sub === sub)
+  const allOff = tools.length > 0 && tools.every(item => item.override?.disabled)
+  const ops = allOff
+    ? tools.map(item => ({ op: 'placement', id: item.id, value: 'default' }))
+    : tools.filter(item => !item.override?.disabled).map(item => ({ op: 'placement', id: item.id, value: 'disabled' }))
+  if (ops.length === 0) return
+  if (await editOp({ op: 'batch', ops })) {
+    toast(`${allOff ? 'Put back' : 'Disabled'} ${sub}'s ${tools.length} tool${tools.length === 1 ? '' : 's'}. Applies from Claude's next request.`)
+  }
+}
+
 async function save() {
   const item = ui.byId.get(ui.selected)
   if (!item || !isDirty()) return
@@ -661,7 +742,7 @@ async function save() {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-sel],[data-act],[data-view],[data-place],[data-group],[data-full]')
+  const t = e.target.closest('[data-sel],[data-act],[data-view],[data-place],[data-group]')
   if (!t) return
   if (t.dataset.act === 'add') {
     e.stopPropagation()
@@ -688,11 +769,6 @@ document.addEventListener('click', async e => {
 
     return
   }
-  if (t.dataset.full) {
-    ui.full = t.dataset.full
-
-    return renderMain()
-  }
   const item = ui.byId?.get(ui.selected)
   if (t.dataset.place) return editOp({ op: 'placement', id: item.id, value: t.dataset.place })
   switch (t.dataset.act) {
@@ -714,10 +790,17 @@ document.addEventListener('click', async e => {
       return editOp({ op: 'remove', id: item.id })
     case 'restore':
       return editOp({ op: 'restore', id: item.id })
-    case 'reset-all':
-      if (!confirm('Reset every item to Claude Code\'s original context? This deletes all your edits.')) return
+    case 'reset-all': {
+      const n = ui.items.filter(one => one.override).length
+      const ok = await confirmBox(
+        `Reset all ${n} edit${n === 1 ? '' : 's'} to the original?`,
+        'This deletes every edit in overrides.json: rewritten text, removed sections and skills, sections you added, and tool placements. Claude then receives Claude Code\'s original context. It can\'t be undone from here.',
+        'Reset all',
+      )
+      if (!ok) return
 
       return editOp({ op: 'resetAll' })
+    }
     case 'bypass':
       e.preventDefault()
 
@@ -726,19 +809,15 @@ document.addEventListener('click', async e => {
       ui.editedOnly = !ui.editedOnly
 
       return renderNav()
-    case 'toggle-full':
-      ui.showFull = !ui.showFull
+    case 'mcp-server':
+      e.stopPropagation()
 
-      return renderMain()
-    case 'copy':
-      await navigator.clipboard.writeText(fullText(ui.full))
-
-      return toast('Copied')
+      return toggleServer(t.dataset.server)
     case 'download': {
-      const blob = new Blob([fullText(ui.full)], { type: 'text/markdown' })
+      const blob = new Blob([fullText('original')], { type: 'text/markdown' })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = `context-${ui.full}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.md`
+      a.download = `context-original-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.md`
       a.click()
       URL.revokeObjectURL(a.href)
 

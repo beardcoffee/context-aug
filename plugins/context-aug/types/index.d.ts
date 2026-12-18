@@ -28,6 +28,18 @@ export type WindowSnapshot = {
   rows: WindowRow[]
 }
 
+/** One tool call in the ledger (`sessions/<id>.calls.json`). */
+export type ToolCall = {
+  id: string
+  sid: string
+  at: number
+  ms: number | null
+  tool: string
+  server: string | null
+  status: 'running' | 'ok' | 'error' | 'denied'
+  input: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'context-aug': {
@@ -44,6 +56,8 @@ declare module 'claude-code' {
       /** Turns running; 0 is idle. Overrides are (re)loaded only while idle. */
       busy: number
       window: WindowSnapshot | null
+      /** Tool calls of this session, newest first. */
+      calls: ToolCall[]
     }
   }
 }

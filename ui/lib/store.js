@@ -114,7 +114,7 @@ export async function readSessions(root, now = Date.now()) {
   }
   const list = []
   for (const name of names) {
-    if (!name.endsWith('.json') || name.endsWith('.sent.json')) continue
+    if (!name.endsWith('.json') || name.endsWith('.sent.json') || name.endsWith('.calls.json')) continue
     const status = await readJson(join(dir, name))
     if (!status || typeof status.sessionId !== 'string') continue
     const seenAt = Number(status.seenAt) || 0
@@ -132,11 +132,12 @@ export async function readState(root, sessionId) {
   const original = await readJson(paths(root).original)
   const sessions = await readSessions(root)
   const session = sessions.find(s => s.sessionId === sessionId) ?? sessions[0] ?? null
-  const sent = session && /^[A-Za-z0-9_-]+$/.test(session.sessionId)
-    ? await readJson(join(paths(root).sessions, `${session.sessionId}.sent.json`))
-    : null
+  const safe = session && /^[A-Za-z0-9_-]+$/.test(session.sessionId)
+  const sent = safe ? await readJson(join(paths(root).sessions, `${session.sessionId}.sent.json`)) : null
+  const ledger = safe ? await readJson(join(paths(root).sessions, `${session.sessionId}.calls.json`)) : null
+  const calls = Array.isArray(ledger?.calls) ? ledger.calls : []
 
-  return { root, overrides, overridesError: error, original, sessions, session, sent, disabledText: DISABLED_TEXT }
+  return { root, overrides, overridesError: error, original, sessions, session, sent, calls, disabledText: DISABLED_TEXT }
 }
 
 /** Changes whenever a file the page shows changes. */
@@ -247,11 +248,11 @@ export function applyEdit(overrides, op, original) {
       next.items = {}
       break
     case 'batch': {
-      // Several text edits saved as one revision (the System prompt document view).
+      // Several edits saved as one revision: the System prompt document, an MCP server's switch.
       if (!Array.isArray(op.ops) || op.ops.length === 0 || op.ops.length > 500) throw new EditError('batch needs 1 to 500 operations')
       let out = next
       for (const one of op.ops) {
-        if (one?.op !== 'set') throw new EditError('a batch can only set text')
+        if (one?.op !== 'set' && one?.op !== 'placement') throw new EditError('a batch can only set text or placements')
         out = applyEdit(out, one, original)
       }
 

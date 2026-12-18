@@ -40,6 +40,7 @@ Everything lives in `<project>/context-aug/`. The plugin is off in a project unt
 
 - `<id>.json`: `{ sessionId, root, cwd, engineVersion, startedAt, ended, busy, bypass, appliedRevision, edits, loadError, promptNote, composeSeen, promptHooks, window, seenAt }`. `promptHooks` is `running`, `skipped` or `unknown`: `skipped` means Claude Code passes over the plugin's prompt hooks (a user-tier plugin under managed settings), so only tool edits are sent; the UI then blocks saving the other kinds. `promptNote` says why the system prompt isn't recorded yet, or is null. `composeSeen` lists the section ids of the last few prompts composed, newest first. `window` is `{ model, totalTokens, maxTokens, percentage, rows: [{name, tokens, kind}] }`. A session that hasn't written for 15 seconds is shown as gone.
 - `<id>.sent.json`: the same shape as `context.json`, holding what that session last sent with edits applied.
+- `<id>.calls.json`: `{ version: 1, calls: [{ id, sid, at, ms, tool, server, status, input }] }`, the session's last 200 tool calls, newest first. `server` is the MCP server for `mcp__<server>__<tool>`, else null; `status` is `running`, `ok`, `error` or `denied`; `ms` is null while running; `input` is a one-line summary of the input (at most 200 characters).
 
 ## Edit operations
 
@@ -55,4 +56,4 @@ Everything lives in `<project>/context-aug/`. The plugin is off in a project unt
 | `add` | `name`, `text?` | New prompt section `prompt:custom_<name>`. |
 | `bypass` | `value` | Turn bypass on or off. |
 | `resetAll` | | Drop every edit (bypass stays as it is). |
-| `batch` | `ops` | Apply several `set` operations as one revision (the System prompt document view uses it). Anything but `set` is refused. |
+| `batch` | `ops` | Apply several `set` or `placement` operations as one revision (the System prompt document and the MCP server switches use it). Anything else is refused. |

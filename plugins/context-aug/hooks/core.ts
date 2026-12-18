@@ -296,3 +296,63 @@ export function approxTokens(chars: number): string {
 
   return tokens < 1000 ? `~${tokens} tok` : `~${(tokens / 1000).toFixed(1)}k tok`
 }
+
+// ── Tool call ledger
+
+/** One tool call, as `sessions/<id>.calls.json` lists it. `ms` is null while it runs. */
+export type ToolCall = {
+  /** The tool_use id. */
+  id: string
+  /** The session it ran in. */
+  sid: string
+  at: number
+  ms: number | null
+  tool: string
+  /** The MCP server for `mcp__<server>__<tool>`, else null. */
+  server: string | null
+  status: 'running' | 'ok' | 'error' | 'denied'
+  /** A one-line summary of the input. */
+  input: string
+}
+
+/** Calls kept per session, newest first. */
+export const MAX_CALLS = 200
+const INPUT_CHARS = 200
+const SUMMARY_KEYS = ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt', 'skill', 'subject']
+const META_KEYS = new Set(['tool', 'tool_use_id', 'requestMeta'])
+
+export function mcpServer(name: string): string | null {
+  const parts = name.split('__')
+
+  return parts[0] === 'mcp' && parts.length >= 3 ? parts[1]! : null
+}
+
+/** The input in one line: the field that says most for common tools, else the fields as JSON. */
+export function callInput(e: Record<string, unknown>): string {
+  const key = SUMMARY_KEYS.find(k => typeof e[k] === 'string' && e[k] !== '')
+  let text: string
+  if (key) {
+    text = String(e[key])
+  } else {
+    const rest: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(e)) if (!META_KEYS.has(k)) rest[k] = v
+    try {
+      text = Object.keys(rest).length === 0 ? '' : JSON.stringify(rest)
+    } catch {
+      text = ''
+    }
+  }
+  text = text.replace(/\s+/g, ' ').trim()
+
+  return text.length > INPUT_CHARS ? `${text.slice(0, INPUT_CHARS - 1)}…` : text
+}
+
+/** Adds a call at the front, keeping at most MAX_CALLS for its session and none from other sessions. */
+export function addCall(list: readonly ToolCall[], call: ToolCall): ToolCall[] {
+  return [call, ...list.filter(one => one.sid === call.sid && one.id !== call.id)].slice(0, MAX_CALLS)
+}
+
+/** Marks a running call finished. */
+export function finishCall(list: readonly ToolCall[], id: string, status: ToolCall['status'], end: number): ToolCall[] {
+  return list.map(one => (one.id === id && one.status === 'running' ? { ...one, status, ms: Math.max(0, end - one.at) } : one))
+}

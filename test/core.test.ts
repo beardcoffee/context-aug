@@ -12,7 +12,13 @@ import {
   parseOverrides,
   parseSkills,
   stripToolLines,
+  addCall,
+  callInput,
+  finishCall,
+  mcpServer,
+  MAX_CALLS,
 } from '../plugins/context-aug/hooks/core.ts'
+import type { ToolCall } from '../plugins/context-aug/hooks/core.ts'
 import type { Section } from '../plugins/context-aug/hooks/core.ts'
 
 const COMPOSED: Section[] = [
@@ -112,4 +118,22 @@ test('applyClaudeMd keeps, replaces or drops the block', () => {
   assert.equal(applyClaudeMd({}), undefined)
   assert.equal(applyClaudeMd({ claude_md: { text: 'Mine.' } }), 'Mine.')
   assert.equal(applyClaudeMd({ claude_md: { removed: true, text: 'x' } }), null)
+})
+
+test('the tool call ledger keeps the newest calls of one session first, with a one-line input', () => {
+  assert.equal(mcpServer('mcp__github__create_issue'), 'github')
+  assert.equal(mcpServer('Bash'), null)
+  assert.equal(callInput({ tool: 'Bash', tool_use_id: 't1', command: 'npm  test\n  --watch' }), 'npm test --watch')
+  assert.equal(callInput({ tool: 'mcp__github__create_issue', tool_use_id: 't2', title: 'Bug', labels: ['x'] }), '{"title":"Bug","labels":["x"]}')
+  assert.ok(callInput({ tool: 'Bash', command: 'x'.repeat(500) }).length <= 200)
+  const call = (id: string, sid = 's1'): ToolCall => ({ id, sid, at: 100, ms: null, tool: 'Bash', server: null, status: 'running', input: '' })
+  let list = addCall([], call('a'))
+  list = addCall(list, call('b'))
+  assert.deepEqual(list.map(c => c.id), ['b', 'a'])
+  list = finishCall(list, 'a', 'ok', 350)
+  assert.deepEqual(list[1], { ...call('a'), status: 'ok', ms: 250 })
+  assert.deepEqual(addCall(list, call('c', 's2')).map(c => c.id), ['c'], 'a new session starts a new ledger')
+  for (let i = 0; i < MAX_CALLS + 5; i += 1) list = addCall(list, call(`n${i}`))
+  assert.equal(list.length, MAX_CALLS)
+  assert.equal(list[0]!.id, `n${MAX_CALLS + 4}`)
 })

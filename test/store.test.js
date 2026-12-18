@@ -67,8 +67,10 @@ test('batch applies several text edits at once and refuses other operations', ()
     { op: 'set', id: 'tool:Bash', text: 'Runs commands.' },
   ] }, ORIGINAL)
   assert.deepEqual(o.items, { 'prompt:intro': { text: 'You are Claude. Be brief.' } }, 'original text back is no edit')
-  assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [{ op: 'resetAll' }] }, ORIGINAL), /only set text/)
+  assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [{ op: 'resetAll' }] }, ORIGINAL), /only set text or placements/)
   assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [] }, ORIGINAL), /1 to 500/)
+  const off = applyEdit(EMPTY, { op: 'batch', ops: [{ op: 'placement', id: 'tool:Bash', value: 'disabled' }] }, ORIGINAL)
+  assert.deepEqual(off.items, { 'tool:Bash': { disabled: true } }, 'a batch can disable tools')
   assert.throws(() => applyEdit(EMPTY, { op: 'batch', ops: [{ op: 'set', id: 'nope', text: '' }] }, ORIGINAL), /unknown item/)
 })
 

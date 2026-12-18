@@ -9,11 +9,15 @@ import {
   applyPrompt,
   applySkills,
   applyTool,
+  addCall,
   approxTokens,
+  callInput,
   countEdits,
   disabledTools,
   fileName,
+  finishCall,
   isMainPrompt,
+  mcpServer,
   parseOverrides,
   parseSkills,
   sha256,
@@ -21,7 +25,7 @@ import {
   toolId,
   MAIN_OPENERS,
 } from './core'
-import type { ContextDoc, Overrides, Section, ToolText } from './core'
+import type { ContextDoc, Overrides, Section, ToolCall, ToolText } from './core'
 
 // The $.state contract copies core.ts's shapes; tsc fails here when they drift.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
@@ -30,6 +34,7 @@ export type ContractMatchesCore = [
   Assert<Same<Contract.Overrides, Overrides>>,
   Assert<Same<Contract.Section, Section>>,
   Assert<Same<Contract.ToolText, ToolText>>,
+  Assert<Same<Contract.ToolCall, ToolCall>>,
 ]
 
 // ── Layout and timing
@@ -63,6 +68,7 @@ const originalAtom = atom({ plugin: 'context-aug', key: 'original' } as const, N
 const sentAtom = atom({ plugin: 'context-aug', key: 'sent' } as const, NOTHING)
 const busyAtom = atom({ plugin: 'context-aug', key: 'busy' } as const, 0)
 const windowAtom = atom({ plugin: 'context-aug', key: 'window' } as const, null as WindowSnapshot | null)
+const callsAtom = atom({ plugin: 'context-aug', key: 'calls' } as const, [] as ToolCall[])
 
 // Module variables start over on every hot reload; the next tick rebuilds what they lose.
 let isInteractive = false
@@ -71,6 +77,7 @@ let startedAt = 0
 let isOriginalDue = true
 let isSentDue = true
 let isMeasureDue = true
+let isCallsDue = false
 let lastMeasuredAt = -Infinity
 let lastStatusAt = -Infinity
 let lastStatusText = ''
@@ -426,6 +433,42 @@ async function askPrompt($: EngineInterface): Promise<void> {
   }
 }
 
+/** Adds a tool call to the ledger. Never throws: the ledger must not get in a tool's way. */
+async function logCall($: EngineInterface, e: { tool: string; tool_use_id?: string }, status: ToolCall['status']): Promise<string | null> {
+  if (!isActive) return null
+  try {
+    const now = await $.clock.now()
+    const id = e.tool_use_id || `${e.tool}:${now}`
+    const call: ToolCall = {
+      id,
+      sid: await $.session.id(),
+      at: now,
+      ms: status === 'running' ? null : 0,
+      tool: e.tool,
+      server: mcpServer(e.tool),
+      status,
+      input: callInput(e as unknown as Record<string, unknown>),
+    }
+    await update($, callsAtom, list => addCall(list, call))
+    isCallsDue = true
+
+    return id
+  } catch {
+    return null
+  }
+}
+
+async function endCall($: EngineInterface, id: string | null, status: ToolCall['status']): Promise<void> {
+  if (id === null) return
+  try {
+    const now = await $.clock.now()
+    await update($, callsAtom, list => finishCall(list, id, status, now))
+    isCallsDue = true
+  } catch {
+    // Best effort.
+  }
+}
+
 async function flush($: EngineInterface): Promise<void> {
   if (isFlushing) return
   isFlushing = true
@@ -469,6 +512,11 @@ async function flush($: EngineInterface): Promise<void> {
           await remember(`sent:${id}`, key)
         }
       }
+    }
+    if (isCallsDue) {
+      isCallsDue = false
+      const calls = (await read($, callsAtom)).filter(one => one.sid === id)
+      await writeIfChanged($, `${await dir($)}/${SESSIONS}/${id}.calls.json`, `${JSON.stringify({ version: 1, calls }, null, 2)}\n`)
     }
     if (isMeasureDue && now - lastMeasuredAt >= MEASURE_MS) {
       isMeasureDue = false
@@ -615,13 +663,25 @@ export const register: Register = on => {
   })
 
   // A disabled tool's calls are denied. Fails open: a broken read must not block every tool.
+  // Every call goes in the ledger the UI shows; logCall and endCall never throw.
   on('tool.call', async ($, e, next) => {
     const items = await liveItems($)
     if (items[toolId(e.tool)]?.disabled) {
+      await logCall($, e, 'denied')
+
       return { deny: `${e.tool} is disabled in this session (context-aug). Use another tool.` }
     }
+    const callId = await logCall($, e, 'running')
+    let result: Awaited<ReturnType<typeof next>>
+    try {
+      result = await next(e)
+    } catch (err) {
+      await endCall($, callId, 'error')
+      throw err
+    }
+    await endCall($, callId, result.deny !== undefined ? 'denied' : result.isError ? 'error' : 'ok')
 
-    return next(e)
+    return result
   }).catch(($, e, next) => next(e))
 
   on('prompt.context', async ($, e, next) => {

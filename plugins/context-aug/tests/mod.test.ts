@@ -269,3 +269,22 @@ test('the prompt is recorded with 2.1.352 section ids when only the mod asks for
   expect(files['original/prompt/env_info_simple.md']).toBe('Section env_info_simple.')
   expect(JSON.parse(files['sessions/s1.json'] ?? 'null')).toMatchObject({ promptHooks: 'running', promptNote: null })
 })
+
+test('tool calls go in sessions/<id>.calls.json, newest first, with MCP calls marked by server', async ($, on) => {
+  const overrides = { version: 3, revision: 1, bypass: false, items: { 'tool:WebFetch': { disabled: true } } }
+  const { files, run } = engine(on, { 'overrides.json': JSON.stringify(overrides) })
+  await $.session.start(START_INPUT)
+  await run(500)
+  expect((await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)).result).toBe('ran')
+  await run(500)
+  await $.tool.call({ tool: 'mcp__docs__guide', topic: 'index' } as never)
+  await $.tool.call({ tool: 'WebFetch', url: 'https://example.com', prompt: 'x' })
+  await run(500)
+  const ledger = JSON.parse(files['sessions/s1.calls.json'] ?? 'null') as { calls: Array<Record<string, unknown>> }
+  expect(ledger.calls.map(call => [call.tool, call.server, call.status])).toEqual([
+    ['WebFetch', null, 'denied'],
+    ['mcp__docs__guide', 'docs', 'ok'],
+    ['Bash', null, 'ok'],
+  ])
+  expect(ledger.calls[2]).toMatchObject({ input: 'npm test', sid: 's1' })
+})
