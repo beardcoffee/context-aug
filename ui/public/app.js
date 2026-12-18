@@ -13,7 +13,8 @@ const kTok = n => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`)
 
 const ui = {
   data: null,
-  sessionId: localStorage.getItem('ca.session') || null,
+  // The newest live session, unless a session was picked on this page.
+  sessionId: null,
   selected: location.hash.slice(1) ? decodeURIComponent(location.hash.slice(1)) : 'overview',
   view: 'edit',
   draft: null, // { id, text }
@@ -172,7 +173,7 @@ function renderTop() {
   const d = ui.data
   const s = d.session
   const w = s?.window
-  const options = d.sessions.map(x => `<option value="${esc(x.sessionId)}" ${x.sessionId === s?.sessionId ? 'selected' : ''}>${x.isLive ? '● ' : '○ '}${esc(x.sessionId.slice(0, 8))} · ${esc(x.cwd || '')}${x.isLive ? '' : ' (ended)'}</option>`).join('')
+  const options = d.sessions.map(x => `<option value="${esc(x.sessionId)}" ${x.sessionId === s?.sessionId ? 'selected' : ''}>${x.isLive ? '● ' : '○ '}${esc(x.sessionId.slice(0, 8))} · ${esc(x.cwd || '')} · ${x.plugin?.version ? `v${esc(x.plugin.version)}` : 'older plugin'}${x.isLive ? '' : ' (ended)'}</option>`).join('')
   const bypass = d.overrides?.bypass
   $('#top').innerHTML = `
     <div class="brand"><i></i>CONTEXT AUG</div>
@@ -249,6 +250,7 @@ function banners() {
   if (d.overridesError) html += `<div class="banner err">overrides.json can't be read: ${esc(d.overridesError)}. Edits are off until it's fixed or deleted; Claude keeps the last edits it loaded.</div>`
   if (d.overrides?.bypass) html += '<div class="banner warn">Bypass is on: Claude receives its original context. Your edits are kept and come back when you turn bypass off.</div>'
   if (d.session?.promptHooks === 'skipped') html += '<div class="banner err">Prompt edits blocked: Claude Code is skipping this plugin\'s prompt hooks, so system prompt, skill and CLAUDE.md edits aren\'t sent. Tool edits are. The plugin has to be enabled by your managed settings (see the README, "Plugin tier").</div>'
+  if (d.session && !d.session.isLive && d.sessions.some(x => x.isLive)) html += '<div class="banner warn">This session has ended. <button class="btn small" data-act="live-session">Show the live session</button></div>'
   if (d.session?.loadError) html += `<div class="banner err">The session refused overrides.json: ${esc(d.session.loadError)}</div>`
 
   return html
@@ -588,7 +590,12 @@ const STATUS = { running: ['pending', 'running'], error: ['removed', 'error'], d
 function ledgerCard(title, calls, isMcp, area) {
   const head = `<div class="card-head">${title} · ${calls.length}<span class="spacer"></span>newest first</div>`
   if (calls.length === 0) {
-    const why = ui.data.session ? 'No calls recorded in this session yet.' : 'No session yet.'
+    const s = ui.data.session
+    const why = !s
+      ? 'No session yet.'
+      : !s.plugin?.features?.includes('tool-calls')
+        ? 'This session runs an older context-aug that doesn\'t record tool calls. Update it where Claude Code runs: <code>claude plugin marketplace update context-aug</code>, then <code>claude plugin update context-aug@context-aug</code>, then restart Claude Code.'
+        : s.isLive ? 'No calls recorded in this session yet.' : 'No calls were recorded in this session.'
 
     return `<div class="card ledger ${area}">${head}<div class="card-body empty">${why}</div></div>`
   }
@@ -809,6 +816,10 @@ document.addEventListener('click', async e => {
       ui.editedOnly = !ui.editedOnly
 
       return renderNav()
+    case 'live-session':
+      ui.sessionId = ui.data.sessions.find(x => x.isLive)?.sessionId ?? null
+
+      return load()
     case 'mcp-server':
       e.stopPropagation()
 
@@ -853,7 +864,6 @@ document.addEventListener('scroll', e => {
 document.addEventListener('change', e => {
   if (e.target.matches('[data-act="session"]')) {
     ui.sessionId = e.target.value
-    localStorage.setItem('ca.session', ui.sessionId)
     load()
   }
 })

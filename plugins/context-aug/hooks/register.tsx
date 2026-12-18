@@ -5,6 +5,8 @@ import type * as Contract from '../types'
 import type { Captured, WindowSnapshot } from '../types'
 import {
   EMPTY_OVERRIDES,
+  FEATURES,
+  VERSION,
   applyClaudeMd,
   applyPrompt,
   applySkills,
@@ -380,6 +382,9 @@ async function writeStatus($: EngineInterface, now: number, ended: boolean): Pro
     // so only tool edits go out. 'unknown' until a prompt has been composed.
     promptHooks,
     window: await read($, windowAtom),
+    // Which plugin wrote this, so the UI can tell a session still on an older version.
+    plugin: { version: VERSION, features: [...FEATURES] },
+    toolCalls: (await read($, callsAtom)).filter(one => one.sid === id).length,
   }
   const text = JSON.stringify(status)
   if (!ended && text === lastStatusText && now - lastStatusAt < HEARTBEAT_MS) return
@@ -536,7 +541,10 @@ async function overview($: EngineInterface): Promise<string> {
   const overrides = await read($, overridesAtom)
   const error = await read($, loadErrorAtom)
   const original = await read($, originalAtom)
+  const id = await $.session.id()
+  const calls = (await read($, callsAtom)).filter(one => one.sid === id).length
   const lines = [
+    `context-aug ${VERSION} · session ${id}`,
     `Folder: ${await dir($)}`,
     error ? `${OVERRIDES} refused: ${error} (the previous edits stay applied)` : `${OVERRIDES}: revision ${overrides.revision}, ${countEdits(overrides)} edit(s)`,
     overrides.bypass ? 'Bypass is ON: the engine\'s own context is sent.' : 'Bypass is off: your edits are sent.',
@@ -550,6 +558,7 @@ async function overview($: EngineInterface): Promise<string> {
       : [`Prompt hooks: ${promptHooks === 'running' ? 'running' : 'not checked yet'}.`]),
     ...(original.prompt === null ? [`System prompt not recorded: ${promptNote ?? 'not composed in this session yet'}.`] : []),
     ...(composeSeen.length > 0 ? ['Prompts composed (newest first):', ...composeSeen.map(line => `  ${line}`)] : []),
+    `Tool calls recorded in this session: ${calls}${calls > 0 ? ` (in ${SESSIONS}/${id}.calls.json)` : ''}.`,
     'Edit with the context-aug UI (see its README), or edit overrides.json by hand.',
     USAGE,
   ]

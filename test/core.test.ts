@@ -1,6 +1,7 @@
 // The mod's pure logic, run with node --test (Node ≥ 22.18 strips the types).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 
 import {
   DISABLED_TEXT,
@@ -17,6 +18,7 @@ import {
   finishCall,
   mcpServer,
   MAX_CALLS,
+  VERSION,
 } from '../plugins/context-aug/hooks/core.ts'
 import type { ToolCall } from '../plugins/context-aug/hooks/core.ts'
 import type { Section } from '../plugins/context-aug/hooks/core.ts'
@@ -136,4 +138,9 @@ test('the tool call ledger keeps the newest calls of one session first, with a o
   for (let i = 0; i < MAX_CALLS + 5; i += 1) list = addCall(list, call(`n${i}`))
   assert.equal(list.length, MAX_CALLS)
   assert.equal(list[0]!.id, `n${MAX_CALLS + 4}`)
+})
+
+test('the version the plugin reports matches plugin.json', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../plugins/context-aug/.claude-plugin/plugin.json', import.meta.url), 'utf8'))
+  assert.equal(VERSION, manifest.version)
 })

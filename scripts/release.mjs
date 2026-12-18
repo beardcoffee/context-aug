@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGIN_JSON = join(ROOT, 'plugins', 'context-aug', '.claude-plugin', 'plugin.json')
 const PACKAGE_JSON = join(ROOT, 'package.json')
+const CORE_TS = join(ROOT, 'plugins', 'context-aug', 'hooks', 'core.ts')
 
 const args = process.argv.slice(2)
 const isDry = args.includes('--dry-run')
@@ -83,6 +84,10 @@ for (const path of [PLUGIN_JSON, PACKAGE_JSON]) {
   json.version = version
   writeFileSync(path, `${JSON.stringify(json, null, 2)}\n`)
 }
+// The plugin reports this to the UI, so a session on an older version can be told apart.
+const core = readFileSync(CORE_TS, 'utf8')
+if (!/export const VERSION = '[^']*'/.test(core)) fail(`no VERSION in ${CORE_TS}`)
+writeFileSync(CORE_TS, core.replace(/export const VERSION = '[^']*'/, `export const VERSION = '${version}'`))
 git('add', '-A')
 execFileSync('git', ['commit', '-m', `context-aug ${version}${message ? `: ${message}` : ''}`], { cwd: ROOT, stdio: 'inherit' })
 git('tag', '-a', tag, '-m', `context-aug ${version}`)

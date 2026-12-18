@@ -11,4 +11,6 @@ npm test
 npm run release
 ```
 
+After a release, where Claude Code runs: `claude plugin marketplace update context-aug`, then `claude plugin update context-aug@context-aug`, then restart Claude Code.
+
 File format: [docs/FORMAT.md](docs/FORMAT.md). MIT.
